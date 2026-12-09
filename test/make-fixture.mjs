@@ -54,7 +54,7 @@ export function groundTruth(sc) {
   /* ball position at any time, for motion blur */
   const pos = t => { if (t < impactT) return [tee.x, tee.y]; const w = at(tr, t - impactT); if (w[1] < 0 && t - impactT > 0.2) return null; return proj(C, w[0] + P0[0], w[1] + P0[1], w[2] + P0[2]); };
   const teeFrame = sc.teeUpT ? Math.ceil(sc.teeUpT * fps) + 1 : 0; /* first frame with the ball on the tee */
-  return { W, H, fps, N, f, vh, tee, teeFrame, impact, x, frames, pos, stats: { carry: st.carry, apex: st.apex, hang: st.hang, bs: x[0] / MPH, la: x[1] * 180 / Math.PI, rpm: x[5] } };
+  return { W, H, fps, N, f, vh, camH: sc.camH || 1, tee, teeFrame, impact, x, frames, pos, stats: { carry: st.carry, apex: st.apex, hang: st.hang, bs: x[0] / MPH, la: x[1] * 180 / Math.PI, rpm: x[5] } };
 }
 
 function render(sc, gt, outPath) {

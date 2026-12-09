@@ -1,7 +1,7 @@
 /* End-to-end check of the real app in headless Chromium against synthetic clips with known answers.
 
    usage: node test/run-suite.mjs [scenario ...]      (default: every fixture in test/fixtures)
-   env:   MANUAL=0 to skip the tap baseline, JSON=path to write the results
+   env:   MANUAL=0 to skip the tap baseline, JSON=path to write the results, STRICT=1 to fail on wrong results
 
    For each clip it runs
      auto   - the hands-free flow a user gets: load the video, wait for the result
@@ -80,5 +80,9 @@ try {
   }
 } finally { await browser.close(); srv.close(); }
 if (process.env.JSON) writeFileSync(process.env.JSON, JSON.stringify(out, null, 1));
-const fails = out.filter(r => r.errors.length);
+/* STRICT=1 (CI): also fail on any result that is not a PASS. `hard` is allowed to fall back to a tap
+   hands-free (the ball is 2-3 px), but must never show a wrong automatic answer. */
+const bad = r => r.verdict !== 'PASS' && !(r.name === 'hard' && r.mode === 'auto' && r.state === 'flight');
+const fails = out.filter(r => r.errors.length || (process.env.STRICT === '1' && bad(r)));
+if (fails.length) console.log(`${fails.length} failing:`, fails.map(r => `${r.name}/${r.mode}`).join(', '));
 process.exitCode = fails.length ? 1 : 0;

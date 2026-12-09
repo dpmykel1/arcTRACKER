@@ -1,0 +1,28 @@
+name: tests
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install ffmpeg, Playwright and TensorFlow.js
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+          npm install --no-audit --no-fund
+          npx playwright install --with-deps chromium
+          test/setup.sh
+      - name: Physics (fit gives back the true shot)
+        run: node test/physics-unit.mjs
+      - name: Swing measurements
+        run: node test/swing-unit.mjs
+      - name: Render test clips
+        run: for s in phone phone60 teeup hard; do node test/make-fixture.mjs $s test/fixtures; done
+      - name: Whole app on test clips, hands-free and with taps
+        run: STRICT=1 node test/run-suite.mjs phone phone60 teeup hard
