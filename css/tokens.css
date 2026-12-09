@@ -1,0 +1,149 @@
+/* VOICE  premium sports instrument: calm, exact, quietly confident
+   IDEA   a pro launch monitor reimagined as a native iPhone app, footage first
+   PICTURE the golfer's own video with a broadcast tracer; charts drawn like Apple Fitness rings and trends
+   COLOUR near-black and charcoal surfaces, soft white type, fairway green accent, tracer red reserved for ball flight
+   TYPE   SF Pro (system) with Inter as the cross-platform fallback; large tabular numerals for stats
+   LAYOUT phone: tab bar + full-screen capture; laptop: sidebar, content up to 1120px, capture as an immersive stage with side panel */
+
+/* ===== Design tokens ===== */
+:root {
+  --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", Inter, system-ui, "Segoe UI", Roboto, sans-serif;
+  --font-display: -apple-system, BlinkMacSystemFont, "SF Pro Display", Inter, system-ui, "Segoe UI", Roboto, sans-serif;
+  --font-round: ui-rounded, "SF Pro Rounded", -apple-system, BlinkMacSystemFont, Inter, system-ui, sans-serif;
+
+  /* type scale (iOS-like) */
+  --t-hero: 700 clamp(64px, 15vw, 104px)/0.92 var(--font-round);
+  --t-large: 700 34px/1.08 var(--font-display);
+  --t-title: 700 28px/1.12 var(--font-display);
+  --t-title2: 700 22px/1.2 var(--font-display);
+  --t-title3: 600 20px/1.25 var(--font-display);
+  --t-headline: 600 17px/1.3 var(--font);
+  --t-body: 400 17px/1.45 var(--font);
+  --t-callout: 400 16px/1.4 var(--font);
+  --t-sub: 400 15px/1.4 var(--font);
+  --t-foot: 400 13px/1.35 var(--font);
+  --t-num-lg: 700 34px/1 var(--font-round);
+  --t-num-md: 700 28px/1 var(--font-round);
+  --t-num-sm: 600 22px/1 var(--font-round);
+
+  /* spacing (4-pt grid) */
+  --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 20px; --s6: 24px; --s8: 32px; --s10: 40px; --s12: 48px; --s16: 64px;
+  /* radii */
+  --r-xs: 8px; --r-sm: 12px; --r-md: 16px; --r-lg: 22px; --r-xl: 28px; --r-full: 999px;
+  /* motion */
+  --ease: cubic-bezier(.2, .8, .2, 1);
+  --ease-spring: cubic-bezier(.32, .72, 0, 1);
+  --ease-in: cubic-bezier(.4, 0, 1, 1);
+  --d-fast: 160ms; --d: 280ms; --d-slow: 460ms;
+  /* layout */
+  --tabbar-h: 64px; --sidebar-w: 248px; --content-max: 1120px;
+  --safe-t: env(safe-area-inset-top, 0px); --safe-b: env(safe-area-inset-bottom, 0px);
+  --safe-l: env(safe-area-inset-left, 0px); --safe-r: env(safe-area-inset-right, 0px);
+
+  /* colour: dark (primary) */
+  color-scheme: dark;
+  --bg: #000000;
+  --bg-elev: #0c0c0e;
+  --surface: #161618;
+  --surface-2: #1f1f22;
+  --surface-3: #2a2a2e;
+  --fill: rgba(120, 120, 128, .24);
+  --fill-2: rgba(120, 120, 128, .16);
+  --fill-3: rgba(120, 120, 128, .1);
+  --label: #f5f5f7;
+  --label-2: rgba(235, 235, 245, .64);
+  --label-3: rgba(235, 235, 245, .38);
+  --sep: rgba(84, 84, 88, .55);
+  --accent: #30d158;
+  --accent-text: #34d65c;
+  --accent-ink: #032611;
+  --accent-soft: rgba(48, 209, 88, .16);
+  --accent-glow: rgba(48, 209, 88, .45);
+  --tracer: #ff453a;
+  --blue: #0a84ff;
+  --teal: #64d2ff;
+  --orange: #ff9f0a;
+  --yellow: #ffd60a;
+  --red: #ff453a;
+  --glass: rgba(30, 30, 32, .62);
+  --glass-strong: rgba(24, 24, 26, .84);
+  --glass-edge: rgba(255, 255, 255, .09);
+  --shadow-1: 0 1px 2px rgba(0, 0, 0, .4);
+  --shadow-2: 0 12px 32px rgba(0, 0, 0, .5);
+  --shadow-3: 0 24px 64px rgba(0, 0, 0, .6);
+  --hero-grad: radial-gradient(120% 80% at 80% 0%, rgba(48, 209, 88, .16), transparent 60%);
+  /* club palette (categorical, validated for dark surface) */
+  --c-driver: #25aa47; --c-wood: #0a84ff; --c-hybrid: #d98309; --c-iron: #bf5af2;
+}
+:root[data-ui=light] {
+  color-scheme: light;
+  --bg: #f2f2f7;
+  --bg-elev: #f2f2f7;
+  --surface: #ffffff;
+  --surface-2: #f5f5f8;
+  --surface-3: #e9e9ee;
+  --fill: rgba(120, 120, 128, .2);
+  --fill-2: rgba(120, 120, 128, .12);
+  --fill-3: rgba(120, 120, 128, .08);
+  --label: #000000;
+  --label-2: rgba(60, 60, 67, .66);
+  --label-3: rgba(60, 60, 67, .36);
+  --sep: rgba(60, 60, 67, .16);
+  --accent: #28b84c;
+  --accent-text: #1c8b39;
+  --accent-ink: #ffffff;
+  --accent-soft: rgba(40, 184, 76, .13);
+  --accent-glow: rgba(40, 184, 76, .35);
+  --tracer: #ff3b30;
+  --blue: #007aff;
+  --teal: #0fa3d6;
+  --orange: #f08c00;
+  --yellow: #e0b400;
+  --red: #ff3b30;
+  --glass: rgba(255, 255, 255, .72);
+  --glass-strong: rgba(255, 255, 255, .9);
+  --glass-edge: rgba(0, 0, 0, .06);
+  --shadow-1: 0 1px 2px rgba(0, 0, 0, .06);
+  --shadow-2: 0 10px 30px rgba(0, 0, 0, .08);
+  --shadow-3: 0 24px 60px rgba(0, 0, 0, .14);
+  --hero-grad: radial-gradient(120% 80% at 80% 0%, rgba(40, 184, 76, .12), transparent 60%);
+  --c-driver: #1fa346; --c-wood: #007aff; --c-hybrid: #cc7000; --c-iron: #a54fd6;
+}
+/* capture, result and viewer are always dark, like the Camera app, so they keep the dark tokens in light mode */
+:root[data-ui=light] .rec, :root[data-ui=light] .viewer, :root[data-ui=light] .sheet.dark {
+  color-scheme: dark;
+  --bg: #000000;
+  --bg-elev: #0c0c0e;
+  --surface: #161618;
+  --surface-2: #1f1f22;
+  --surface-3: #2a2a2e;
+  --fill: rgba(120, 120, 128, .24);
+  --fill-2: rgba(120, 120, 128, .16);
+  --fill-3: rgba(120, 120, 128, .1);
+  --label: #f5f5f7;
+  --label-2: rgba(235, 235, 245, .64);
+  --label-3: rgba(235, 235, 245, .38);
+  --sep: rgba(84, 84, 88, .55);
+  --accent: #30d158;
+  --accent-text: #34d65c;
+  --accent-ink: #032611;
+  --accent-soft: rgba(48, 209, 88, .16);
+  --accent-glow: rgba(48, 209, 88, .45);
+  --tracer: #ff453a;
+  --blue: #0a84ff;
+  --teal: #64d2ff;
+  --orange: #ff9f0a;
+  --yellow: #ffd60a;
+  --red: #ff453a;
+  --glass: rgba(30, 30, 32, .62);
+  --glass-strong: rgba(24, 24, 26, .84);
+  --glass-edge: rgba(255, 255, 255, .09);
+  --shadow-1: 0 1px 2px rgba(0, 0, 0, .4);
+  --shadow-2: 0 12px 32px rgba(0, 0, 0, .5);
+  --shadow-3: 0 24px 64px rgba(0, 0, 0, .6);
+  --hero-grad: radial-gradient(120% 80% at 80% 0%, rgba(48, 209, 88, .16), transparent 60%);
+  --c-driver: #25aa47; --c-wood: #0a84ff; --c-hybrid: #d98309; --c-iron: #bf5af2;
+}
+@media (prefers-reduced-motion: reduce) {
+  :root { --d-fast: 1ms; --d: 1ms; --d-slow: 1ms; }
+}
