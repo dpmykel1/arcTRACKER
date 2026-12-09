@@ -21,6 +21,12 @@ export const SCENARIOS = {
   /* 720p, tiny ball, heavy compression and noise, strong shake: the hard case */
   /* phone held higher than the app assumes (1.5 m): shows how much camera height matters */
   tall:      { W: 1080, H: 1920, fps: 30, dur: 3.6, impactT: 1.3, d: 13, noise: 4, shake: 0.6, crf: 34, distract: 1, camH: 1.5, shot: [68, 0.21, -0.03, 0, 0.2, 2600] },
+  /* left-handed golfer, tee off-centre to the right */
+  lefty:     { W: 1080, H: 1920, fps: 30, dur: 3.6, impactT: 1.3, d: 13, noise: 4, shake: 0.6, crf: 34, distract: 1, hand: 'L', teeX: 0.6, shot: [66, 0.22, 0.03, 0, -0.25, 2800] },
+  /* long wait before the swing (people start recording, then walk in and settle) */
+  preroll:   { W: 1080, H: 1920, fps: 30, dur: 7.5, impactT: 5.2, d: 13, noise: 4, shake: 0.6, crf: 34, distract: 1, teeX: 0.42, teeY: 0.76, shot: [70, 0.2, 0.0, 0, 0.1, 2500] },
+  /* recording starts before the ball is teed up: no ball for the first 2 s */
+  teeup:     { W: 1080, H: 1920, fps: 30, dur: 6.0, impactT: 4.2, teeUpT: 2.0, d: 13, noise: 4, shake: 0.6, crf: 34, distract: 1, shot: [67, 0.22, -0.02, 0, 0.15, 2700] },
   hard:      { W: 720, H: 1280, fps: 30, dur: 3.6, impactT: 1.25, d: 8, noise: 7, shake: 1.5, crf: 40, distract: 2, shot: [58, 0.27, 0.0, 0, 0.3, 3400] },
   /* landscape clip, slice */
   landscape: { W: 1920, H: 1080, fps: 30, dur: 3.6, impactT: 1.2, d: 12, noise: 4, shake: 0.5, crf: 34, distract: 1, shot: [64, 0.22, 0.05, 0, 0.55, 3000] },
@@ -30,7 +36,7 @@ export const SCENARIOS = {
 function rng(seed) { let s = seed >>> 0; return () => { s = (s + 0x6D2B79F5) >>> 0; let t = s; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
 
 export function groundTruth(sc) {
-  const { W, H, fps, dur, impactT, d } = sc, f = LENS['1'] * Math.min(W, H), tee = { x: W * 0.5, y: H * 0.8, d };
+  const { W, H, fps, dur, impactT, d } = sc, f = LENS['1'] * Math.min(W, H), tee = { x: W * (sc.teeX || 0.5), y: H * (sc.teeY || 0.8), d };
   /* the app assumes the phone is ~1 m above the ground, which puts the horizon d/BALL pixels above the ball;
      camH lets a scenario break that assumption on purpose */
   const vh = tee.y - d / BALL * (sc.camH || 1), C = cam(W, H, f, vh);
@@ -80,7 +86,8 @@ function render(sc, gt, outPath) {
       for (const s of statics) s.rect ? rect(F, s.x - s.rect[0] / 2, s.y - s.rect[1], s.rect[0], s.rect[1], s.c) : disk(F, s.x, s.y, s.r, s.c);
       const t = i / fps, ph = t - impactT; /* swing phase: back from -1.0 s, down from -0.28 s */
       /* golfer seen from behind, standing left of the ball (right-handed) */
-      const gx = tee.x - 90 * sk, gy = tee.y + 10 * sk, hip = [gx, gy - 230 * sk], shoulder = [gx + 18 * sk, gy - 420 * sk];
+      const m = sc.hand === 'L' ? -1 : 1; /* left-handers stand on the other side of the ball */
+      const gx = tee.x - 90 * sk * m, gy = tee.y + 10 * sk, hip = [gx, gy - 230 * sk], shoulder = [gx + 18 * sk * m, gy - 420 * sk];
       const sway = ph > -1 && ph < 0.4 ? Math.sin((ph + 1) / 1.4 * Math.PI) * 10 * sk : 0;
       rect(F, gx - 45 * sk + sway, gy - 240 * sk, 90 * sk, 240 * sk, [40, 40, 55]); /* legs */
       rect(F, gx - 55 * sk + sway, gy - 440 * sk, 110 * sk, 210 * sk, [30, 70, 120]); /* torso */
@@ -89,14 +96,14 @@ function render(sc, gt, outPath) {
       if (sc.distract >= 1) { disk(F, gx - 30 * sk, gy - 6 * sk, 14 * sk, [250, 250, 250]); disk(F, gx + 30 * sk + (ph > 0 && ph < 0.6 ? 6 * sk : 0), gy - 6 * sk, 14 * sk, [250, 250, 250]); }
       /* club angle: address -> top -> through */
       let ang; if (ph < -1) ang = 0; else if (ph < -0.28) ang = -2.6 * (ph + 1) / 0.72; else if (ph < 0.5) ang = -2.6 + 5.4 * (ph + 0.28) / 0.78; else ang = 2.8;
-      const hand = [hip[0] + 40 * sk + sway, hip[1] + 20 * sk], len = Math.hypot(tee.x - hand[0], tee.y - hand[1]), a0 = Math.atan2(tee.y - hand[1], tee.x - hand[0]);
-      const ca = a0 + ang, head = [hand[0] + Math.cos(ca) * len, hand[1] + Math.sin(ca) * len];
+      const hand = [hip[0] + 40 * sk * m + sway, hip[1] + 20 * sk], len = Math.hypot(tee.x - hand[0], tee.y - hand[1]), a0 = Math.atan2(tee.y - hand[1], tee.x - hand[0]);
+      const ca = a0 + ang * m, head = [hand[0] + Math.cos(ca) * len, hand[1] + Math.sin(ca) * len];
       line(F, hand[0], hand[1], head[0], head[1], 3 * sk + 1, [70, 70, 70]); disk(F, head[0], head[1], 7 * sk, [50, 50, 55]);
       /* tee peg and ball, with motion blur over a half-frame exposure */
       rect(F, tee.x - tee.d * 0.12, tee.y + tee.d * 0.4, tee.d * 0.24, tee.d * 0.8, [235, 225, 200]);
       const p = gt.frames[i];
       if (p && !p.gone) {
-        if (!p.air) disk(F, p.x, p.y, p.d / 2, [248, 248, 244]);
+        if (!p.air) { if (!(sc.teeUpT && t < sc.teeUpT)) disk(F, p.x, p.y, p.d / 2, [248, 248, 244]); }
         else {
           /* exposure of half a frame, centred on the frame time */
           const steps = 8;

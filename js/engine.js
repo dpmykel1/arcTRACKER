@@ -245,11 +245,12 @@ async function finishTrack() {
 /* Part 1: the ball on the tee. Looks for a small, bright, whitish, round spot that
    stays still for the first ~0.6 s, in the lower part of the frame. Returns
    candidates in full-resolution pixels, best first, each already measured. */
-export async function findTeeCandidates() {
+/* ref: the frame to look for the ball in (0 unless the ball was teed up after recording started) */
+export async function findTeeCandidates(ref = 0) {
   const sw = Math.min(480, S.W), s = sw / S.W, ry0 = Math.round(S.H * 0.25), ry1 = Math.round(S.H * 0.985), sh = Math.max(8, Math.round((ry1 - ry0) * s));
   const cv = document.createElement('canvas'); cv.width = sw; cv.height = sh; const g = cv.getContext('2d', { willReadFrequently: true });
   const snap = async i => { const e = await getFrame(i); g.drawImage(e.c, 0, ry0, S.W, ry1 - ry0, 0, 0, sw, sh); return g.getImageData(0, 0, sw, sh).data; };
-  const later = Math.min(S.N - 1, Math.round(S.fps * 0.6)), A = await snap(0), B = await snap(later), n = sw * sh;
+  const later = Math.min(S.N - 1, ref + Math.round(S.fps * 0.6)), A = await snap(ref), B = await snap(later), n = sw * sh;
   const L = new Float32Array(n), Lb = new Float32Array(n), Wt = new Float32Array(n);
   for (let i = 0; i < n; i++) { const r = A[i * 4], gg = A[i * 4 + 1], b = A[i * 4 + 2]; L[i] = 0.299 * r + 0.587 * gg + 0.114 * b; Wt[i] = Math.min(r, gg, b); Lb[i] = 0.299 * B[i * 4] + 0.587 * B[i * 4 + 1] + 0.114 * B[i * 4 + 2]; }
   /* integral image for fast box means */
@@ -277,23 +278,23 @@ export async function findTeeCandidates() {
   /* one entry per object: a shoe or a sign gives several maxima, which used to crowd the ball out */
   const sep = Math.max(10, Math.min(S.W, S.H) * 0.02) * s, near = [];
   for (const c of cands) { if (near.some(o => Math.hypot(o.x - c.x, o.y - c.y) * s < sep)) continue; near.push(c); if (near.length >= 16) break; }
-  const out = [], e0 = await getFrame(0), dmax = Math.min(S.W, S.H) * 0.06;
+  const out = [], e0 = await getFrame(ref), dmax = Math.min(S.W, S.H) * 0.06;
   for (const c of near) {
     const m = measureBall(e0, c.x, c.y);
     if (m.auto && m.d >= 3 && m.d <= dmax && !out.some(o => Math.hypot(o.x - m.x, o.y - m.y) < Math.max(6, m.d))) out.push({ x: m.x, y: m.y, d: m.d, v: c.v });
   }
-  return rankByVanish(out);
+  return rankByVanish(out, ref);
 }
 /* The ball on the tee is the white spot that sits still and then disappears for good,
    leaving no ball-sized white spot behind. White shoes, gloves, tee markers, signs and
    range balls don't. Sample the clip coarsely and put candidates that behave like that first. */
-async function rankByVanish(C) {
+async function rankByVanish(C, r0 = 0) {
   if (C.length <= 1) return C;
-  const st = Math.max(1, Math.round(S.fps * 0.1), Math.ceil(S.N / 60)), first = Math.round(S.fps * 0.25), I = [];
+  const st = Math.max(1, Math.round(S.fps * 0.1), Math.ceil(S.N / 60)), first = r0 + Math.round(S.fps * 0.25), I = [];
   for (let i = first; i < S.N; i += st) I.push(i);
   if (!I.length || I[I.length - 1] !== S.N - 1) I.push(S.N - 1);
-  const e0 = await getFrame(0), ref = C.map(c => patch(e0, c)), thr = [];
-  for (let k = 0; k < C.length; k++) thr.push(await goneThr({ ...C[k], frame: 0 }, ref[k]));
+  const e0 = await getFrame(r0), ref = C.map(c => patch(e0, c)), thr = [];
+  for (let k = 0; k < C.length; k++) thr.push(await goneThr({ ...C[k], frame: r0 }, ref[k]));
   const gone = C.map(() => []);
   for (let j = 0; j < I.length; j++) {
     hooks.progress(j / I.length * 0.5, 'impact');
@@ -311,14 +312,25 @@ async function rankByVanish(C) {
   }
   return C.sort((p, q) => q.rank - p.rank || q.v - p.v);
 }
-/* tries the candidates in order and keeps the first one that leaves the tee (impact found) */
+/* tries the candidates in order and keeps the first one that leaves the tee (impact found).
+   Looks at the start of the clip first; if the ball isn't there (it was teed up after
+   recording started), tries again from a third and then half of the way through. */
 export async function autoTee() {
-  const C = await findTeeCandidates();
-  for (const c of C.slice(0, 3)) {
-    await setTee(0, c.x, c.y);
+  const refs = [0]; if (S.N > S.fps * 2.5) refs.push(Math.round(S.N * 0.3), Math.round(S.N * 0.5));
+  const tried = new Set(), rest = [];
+  const attempt = async (ref, c) => {
+    const key = Math.round(c.x / 4) + ',' + Math.round(c.y / 4) + ',' + ref; if (tried.has(key)) return null; tried.add(key);
+    await setTee(ref, c.x, c.y);
     const j = await findImpact(c.after);
-    if (j != null && j > Math.round(S.fps * 0.3)) return { ok: true, impact: j };
+    return j != null && j > ref + Math.round(S.fps * 0.3) ? { ok: true, impact: j } : null;
+  };
+  /* first only the candidates that were seen to vanish (cheap to confirm, almost always the ball) */
+  for (const ref of refs) {
+    const C = await findTeeCandidates(ref);
+    for (const c of C.slice(0, 3)) { if (c.rank == null || c.rank >= 2) { const r = await attempt(ref, c); if (r) return r; } else rest.push([ref, c]); }
   }
+  /* then the rest, best first */
+  for (const [ref, c] of rest) { const r = await attempt(ref, c); if (r) return r; }
   S.tee = null; S.vh = null; return { ok: false };
 }
 

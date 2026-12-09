@@ -43,11 +43,12 @@ The tests run the real app in headless Chromium against computer-generated clips
 
 ```
 test/setup.sh                                   # once: fetch TensorFlow.js for offline tests
-for s in easy phone phone60 tall hard landscape; do node test/make-fixture.mjs $s test/fixtures; done
+npm run fixtures                                # render the test clips (needs ffmpeg)
 node test/run-suite.mjs                         # every clip, hands-free and with taps
 node test/run-suite.mjs phone                   # one clip
 MANUAL=0 node test/run-suite.mjs                # hands-free only
 node test/swing-unit.mjs                        # swing measurement maths
+node test/walkthrough.mjs                       # screenshots of every screen, phone and laptop
 ```
 
 `test/make-fixture.mjs` draws a golfer from behind, a ball on a tee and the ball's flight using the app's own camera and physics model, adds noise, motion blur, camera shake and white distractors (shoes, tee markers, signs, an old ball), and encodes it with ffmpeg. The `.json` next to each clip holds the truth.
@@ -58,6 +59,9 @@ node test/swing-unit.mjs                        # swing measurement maths
 | `phone` | 1080×1920 portrait, 13 px ball, white shoes, tee marker, sign |
 | `phone60` | 60 fps, 11 px ball, more noise and distractors |
 | `tall` | Phone held at 1.5 m instead of the 1 m the app assumes |
+| `lefty` | Left-handed golfer, tee right of centre |
+| `preroll` | 5 s of waiting before the swing |
+| `teeup` | Recording starts before the ball is teed up |
 | `hard` | 720p, 8 px ball shrinking to 2 px, heavy compression and shake |
 | `landscape` | 1920×1080, slice |
 

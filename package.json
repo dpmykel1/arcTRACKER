@@ -4,7 +4,9 @@
   "type": "module",
   "description": "Tracer Lab: golf shot tracer that runs in the browser",
   "scripts": {
-    "fixtures": "node test/make-fixtures.mjs",
-    "test": "node test/run-suite.mjs"
+    "fixtures": "for s in easy phone phone60 tall lefty preroll teeup hard landscape; do node test/make-fixture.mjs $s test/fixtures; done",
+    "test": "node test/run-suite.mjs && node test/swing-unit.mjs",
+    "test:auto": "MANUAL=0 node test/run-suite.mjs",
+    "walkthrough": "node test/walkthrough.mjs"
   }
 }
