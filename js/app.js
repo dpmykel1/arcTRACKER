@@ -378,7 +378,10 @@ function labelsFor() { return { apex: U.n(S.res.apex) + ' ' + U.short, carry: U.
 function drawResult(src, tau, record) {
   drawFrame(ctx, src); const k = cv.width / S.W;
   drawTracer(ctx, S.fit, { k, tau, color: settings.tracer, labels: null, clean: true });
-  drawStatCard(ctx, S.res, tau, `Estimated from one phone video, not a launch monitor. Flight after ${S.fit.lastT.toFixed(1)} s is modeled.`);
+  /* say so when the ball was hard to follow: few points, or a loose fit */
+  if (S.fit.sure == null) S.fit.sure = plausible(S.fit);
+  drawStatCard(ctx, S.res, tau, S.fit.sure ? `Estimated from one phone video, not a launch monitor. Flight after ${S.fit.lastT.toFixed(1)} s is modeled.`
+    : 'Rough estimate: the ball was hard to follow in this video. Tap Swing tips, then re-tap the ball to try again.');
 }
 function drawStill() { if (!S.fit || !S.res) return; drawResult(video, S.res.st.hang + 5, false); }
 const HUDc = {};
