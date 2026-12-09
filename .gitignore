@@ -2,3 +2,4 @@ node_modules/
 models/*.weights.txt
 test/out/
 .DS_Store
+test/fixtures/*.webm

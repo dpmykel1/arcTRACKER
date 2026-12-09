@@ -2,7 +2,7 @@
    Detection and tracking logic is carried over unchanged from the original Tracer Lab.
    What changed: drawing/progress calls now go through `hooks`, state resets are complete
    (fixes stale results after a new video), and the flight fit runs in a Web Worker. */
-import { BALL, clamp, solve, runFitPure, makeRes } from './physics.js';
+import { BALL, LENS, clamp, solve, runFitPure, makeRes } from './physics.js';
 
 export const S = { W: 0, H: 0, fps: 30, N: 0, dur: 0, hand: 'R', club: 'driver', lens: '1', frame: 0, tee: null, vh: null, vhUser: false, impact: null, pts: [], fit: null, res: null, busy: false, url: null };
 export const hooks = { progress() {}, trackFrame() {} };
@@ -136,7 +136,15 @@ export async function findImpact() {
 function quad(Q, tc, key, t, damp = 0.7) { let s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, b0 = 0, b1 = 0, b2 = 0; for (const p of Q) { const u = p.i - tc, v = p[key]; s0++; s1 += u; s2 += u * u; s3 += u ** 3; s4 += u ** 4; b0 += v; b1 += v * u; b2 += v * u * u; } const c = solve([[s0, s1, s2], [s1, s2, s3], [s2, s3, s4]], [b0, b1, b2]); return c[0] + c[1] * t + c[2] * t * t * damp; }
 export function predict(i) {
   const P = S.pts, n = P.length, a = P[n - 1];
-  if (n === 1) { const t0 = S.impact - 0.5, k = (i - a.i) / (a.i - t0); return [a.x + (a.x - S.tee.x) * k * 0.8, a.y + (a.y - S.tee.y) * k * 0.8]; }
+  if (n === 1) {
+    /* one point so far (a tap). A ball flying away from the camera slows down sharply on screen:
+       its offset from the tee grows like t / (t + tau), where tau is the time the ball takes to
+       travel its own distance from the phone (known from the ball's size on the tee and the lens). */
+    const t0 = S.impact - 0.5, t1 = Math.max(0.5, a.i - t0), t2 = Math.max(t1, i - t0);
+    const depth = LENS[S.lens || '1'] * Math.min(S.W, S.H) * BALL / Math.max(2, S.tee.d), tau = depth / 62 * S.fps;
+    const g = (t2 / (t2 + tau)) / (t1 / (t1 + tau));
+    return [S.tee.x + (a.x - S.tee.x) * g, S.tee.y + (a.y - S.tee.y) * g];
+  }
   if (n < 5) { const r = P[Math.max(0, n - 3)], dt = (i - a.i) / (a.i - r.i) * 0.93; return [a.x + (a.x - r.x) * dt, a.y + (a.y - r.y) * dt]; }
   let Q = P.slice(-7); const tc = a.i;
   const err = Q.map(p => Math.hypot(quad(Q, tc, 'x', p.i - tc) - p.x, quad(Q, tc, 'y', p.i - tc) - p.y)), w = err.indexOf(Math.max(...err));

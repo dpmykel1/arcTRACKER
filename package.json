@@ -1,0 +1,10 @@
+{
+  "name": "arctracker",
+  "private": true,
+  "type": "module",
+  "description": "Tracer Lab: golf shot tracer that runs in the browser",
+  "scripts": {
+    "fixtures": "node test/make-fixtures.mjs",
+    "test": "node test/run-suite.mjs"
+  }
+}
