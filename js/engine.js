@@ -41,9 +41,26 @@ export async function getFrame(i) {
 function grab(e, x0, y0, w, h) { x0 = Math.round(x0); y0 = Math.round(y0); w = Math.round(w); h = Math.round(h); const a = clamp(x0, 0, S.W - 1), b = clamp(y0, 0, S.H - 1), c = clamp(x0 + w, 1, S.W), d = clamp(y0 + h, 1, S.H); const W = Math.max(1, c - a), H = Math.max(1, d - b), D = e.x.getImageData(a, b, W, H).data; return { x0: a, y0: b, w: W, h: H, D }; }
 function lumOf(g) { const L = new Float32Array(g.w * g.h); for (let i = 0; i < L.length; i++) L[i] = 0.299 * g.D[i * 4] + 0.587 * g.D[i * 4 + 1] + 0.114 * g.D[i * 4 + 2]; return L; }
 function blur3(L, w, h) { const o = new Float32Array(L.length); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { let s = 0, n = 0; for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) { const X = x + i, Y = y + j; if (X >= 0 && Y >= 0 && X < w && Y < h) { const k = (i || j) ? 1 : 2; s += L[Y * w + X] * k; n += k; } } o[y * w + x] = s / n; } return o; }
-/* local median. Same result as sorting the window and taking element n>>1, but uses quickselect (that order statistic is unique, so the value is identical) */
-function select(a, n, k) { let lo = 0, hi = n - 1; while (hi > lo) { const p = a[(lo + hi) >> 1]; let i = lo, j = hi; while (i <= j) { while (a[i] < p) i++; while (a[j] > p) j--; if (i <= j) { const t = a[i]; a[i] = a[j]; a[j] = t; i++; j--; } } if (k <= j) hi = j; else if (k >= i) lo = i; else return a[k]; } return a[k]; }
-function median(L, w, h, k) { const r = k >> 1, o = new Float32Array(L.length), buf = new Float32Array(k * k); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { let n = 0; for (let j = Math.max(0, y - r); j <= Math.min(h - 1, y + r); j++) for (let i = Math.max(0, x - r); i <= Math.min(w - 1, x + r); i++) buf[n++] = L[j * w + i]; o[y * w + x] = select(buf, n, n >> 1); } return o; }
+/* local median over a k x k window (clipped at the edges), the element n>>1 of the sorted window.
+   Sliding histogram (Huang) on values quantised to a quarter level: within 0.125 of the exact
+   median and about 8x faster than selecting each window, which made detection the slowest step. */
+function median(L, w, h, k) {
+  const r = k >> 1, o = new Float32Array(L.length), Q = new Uint16Array(L.length), F = new Uint16Array(1024), C = new Uint16Array(32);
+  for (let i = 0; i < L.length; i++) Q[i] = clamp(Math.round(L[i] * 4), 0, 1023);
+  for (let y = 0; y < h; y++) {
+    F.fill(0); C.fill(0); let n = 0;
+    const y0 = Math.max(0, y - r), y1 = Math.min(h - 1, y + r), rows = y1 - y0 + 1;
+    const add = (x, s) => { for (let j = y0; j <= y1; j++) { const q = Q[j * w + x]; F[q] += s; C[q >> 5] += s; } n += s * rows; };
+    for (let x = 0; x <= Math.min(w - 1, r); x++) add(x, 1);
+    for (let x = 0; x < w; x++) {
+      if (x > 0) { if (x - r - 1 >= 0) add(x - r - 1, -1); if (x + r < w) add(x + r, 1); }
+      let kk = n >> 1, c = 0; while (kk >= C[c]) { kk -= C[c]; c++; }
+      let b = c << 5; while (kk >= F[b]) { kk -= F[b]; b++; }
+      o[y * w + x] = b / 4;
+    }
+  }
+  return o;
+}
 /* find a small ball-sized blob near pred: contrast against local median, and (if given) motion against an earlier frame */
 export function detect(cur, old, px, py, rad, d, scoreFn, keep) { const r = Math.round(rad); return detectRect(cur, old, px - r, py - r, 2 * r + 1, 2 * r + 1, px, py, d, scoreFn, keep); }
 /* same detector over any rectangle; (px, py) is the point distances are measured from */
