@@ -125,12 +125,14 @@ export async function setTee(frame, x, y) {
 export function nudgeBall(dv) { if (!S.tee) return; S.tee.d = clamp(S.tee.d + dv, 3, 80); if (!S.vhUser) S.vh = clamp(S.tee.y - S.tee.d / BALL, S.H * 0.05, S.tee.y - 10); }
 export function setHorizon(y) { S.vh = clamp(y, S.H * 0.02, (S.tee ? S.tee.y : S.H) - 10); S.vhUser = true; }
 
-export async function findImpact() {
+/* from: optional frame to start looking at (the impact is known to be after it) */
+export async function findImpact(from) {
   const T = S.tee, ref = patch(await getFrame(T.frame), T), thr = await goneThr(T, ref);
   const gone = async i => pdiffNear(await getFrame(i), T, ref) > thr;
   const st = Math.max(1, Math.round(S.fps / 15)), maxI = Math.min(S.N - 1, T.frame + Math.round(S.fps * 15));
-  for (let i = T.frame + st; i <= maxI; i += st) {
-    hooks.progress((i - T.frame) / (maxI - T.frame), 'impact');
+  const i0 = from != null && from > T.frame ? from : T.frame + st;
+  for (let i = i0; i <= maxI; i += st) {
+    hooks.progress(0.5 + 0.5 * (i - i0) / Math.max(1, maxI - i0), 'impact');
     if (await gone(i) && await gone(Math.min(i + st, S.N - 1)) && await gone(Math.min(i + 3 * st, S.N - 1))) { let j = i; while (j > i - st && j > T.frame + 1 && await gone(j - 1)) j--; return j; }
   }
   return null;
@@ -305,7 +307,7 @@ async function rankByVanish(C) {
       if (g[j] && after.filter(Boolean).length >= after.length * 0.85 && before.filter(Boolean).length <= before.length * 0.25) { at = j; break; }
     }
     const m = measureBall(last, c.x, c.y), stayed = m.auto && Math.hypot(m.x - c.x, m.y - c.y) < c.d && Math.abs(m.d - c.d) < c.d * 0.35;
-    c.vanish = at >= 0 ? I[at] : null; c.rank = (at >= 0 ? 2 : 0) + (stayed ? 0 : 1);
+    c.vanish = at >= 0 ? I[at] : null; c.after = at > 0 ? I[at - 1] : null; c.rank = (at >= 0 ? 2 : 0) + (stayed ? 0 : 1);
   }
   return C.sort((p, q) => q.rank - p.rank || q.v - p.v);
 }
@@ -314,7 +316,7 @@ export async function autoTee() {
   const C = await findTeeCandidates();
   for (const c of C.slice(0, 3)) {
     await setTee(0, c.x, c.y);
-    const j = await findImpact();
+    const j = await findImpact(c.after);
     if (j != null && j > Math.round(S.fps * 0.3)) return { ok: true, impact: j };
   }
   S.tee = null; S.vh = null; return { ok: false };
