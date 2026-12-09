@@ -87,6 +87,11 @@ export function measureBall(e, x, y) {
 }
 function patch(e, T) { const r = Math.max(1.5, T.d * 0.4), g = grab(e, T.x - r, T.y - r, 2 * r + 1, 2 * r + 1), o = []; for (let j = 0; j < g.h; j++) for (let i = 0; i < g.w; i++) if (Math.hypot(i + g.x0 - T.x, j + g.y0 - T.y) <= r) o.push(g.D[(j * g.w + i) * 4], g.D[(j * g.w + i) * 4 + 1], g.D[(j * g.w + i) * 4 + 2]); return o; }
 const pdiff = (a, b) => { let s = 0; for (let i = 0; i < a.length; i++) s += Math.abs(a[i] - b[i]); return s / Math.max(1, a.length); };
+/* the same comparison, but forgiving a small camera shake: the best match within a few pixels */
+const shakeOf = T => clamp(Math.round(T.d * 0.4), 2, 4);
+function pdiffNear(e, T, ref) { const sh = shakeOf(T); let best = Infinity; for (let dy = -sh; dy <= sh; dy++) for (let dx = -sh; dx <= sh; dx++) { const p = patch(e, { x: T.x + dx, y: T.y + dy, d: T.d }); if (p.length === ref.length) best = Math.min(best, pdiff(p, ref)); } return best === Infinity ? pdiff(patch(e, T), ref) : best; }
+/* threshold for "the ball is gone": well above the frame-to-frame noise right after the reference */
+async function goneThr(T, ref) { const n = []; for (const i of [1, 2, 3]) n.push(pdiffNear(await getFrame(T.frame + i), T, ref)); n.sort((a, b) => a - b); return Math.max(20, n[1] * 4); }
 
 /* ---------- loading ---------- */
 export async function detectFps() {
@@ -121,8 +126,8 @@ export function nudgeBall(dv) { if (!S.tee) return; S.tee.d = clamp(S.tee.d + dv
 export function setHorizon(y) { S.vh = clamp(y, S.H * 0.02, (S.tee ? S.tee.y : S.H) - 10); S.vhUser = true; }
 
 export async function findImpact() {
-  const T = S.tee, ref = patch(await getFrame(T.frame), T), nz = pdiff(patch(await getFrame(T.frame + 1), T), ref), thr = Math.max(20, nz * 4);
-  const gone = async i => pdiff(patch(await getFrame(i), T), ref) > thr;
+  const T = S.tee, ref = patch(await getFrame(T.frame), T), thr = await goneThr(T, ref);
+  const gone = async i => pdiffNear(await getFrame(i), T, ref) > thr;
   const st = Math.max(1, Math.round(S.fps / 15)), maxI = Math.min(S.N - 1, T.frame + Math.round(S.fps * 15));
   for (let i = T.frame + st; i <= maxI; i += st) {
     hooks.progress((i - T.frame) / (maxI - T.frame), 'impact');
@@ -267,14 +272,42 @@ export async function findTeeCandidates() {
     if (mx) cands.push({ v: v * (0.6 + 0.4 * Wt[i] / 255), x: x / s, y: ry0 + y / s });
   }
   cands.sort((p, q) => q.v - p.v);
+  /* one entry per object: a shoe or a sign gives several maxima, which used to crowd the ball out */
+  const sep = Math.max(10, Math.min(S.W, S.H) * 0.02) * s, near = [];
+  for (const c of cands) { if (near.some(o => Math.hypot(o.x - c.x, o.y - c.y) * s < sep)) continue; near.push(c); if (near.length >= 16) break; }
   const out = [], e0 = await getFrame(0), dmax = Math.min(S.W, S.H) * 0.06;
-  for (const c of cands.slice(0, 10)) {
-    if (out.some(o => Math.hypot(o.x - c.x, o.y - c.y) < 12)) continue;
+  for (const c of near) {
     const m = measureBall(e0, c.x, c.y);
-    if (m.auto && m.d >= 3 && m.d <= dmax) out.push({ x: m.x, y: m.y, d: m.d, v: c.v });
-    if (out.length >= 4) break;
+    if (m.auto && m.d >= 3 && m.d <= dmax && !out.some(o => Math.hypot(o.x - m.x, o.y - m.y) < Math.max(6, m.d))) out.push({ x: m.x, y: m.y, d: m.d, v: c.v });
   }
-  return out;
+  return rankByVanish(out);
+}
+/* The ball on the tee is the white spot that sits still and then disappears for good,
+   leaving no ball-sized white spot behind. White shoes, gloves, tee markers, signs and
+   range balls don't. Sample the clip coarsely and put candidates that behave like that first. */
+async function rankByVanish(C) {
+  if (C.length <= 1) return C;
+  const st = Math.max(1, Math.round(S.fps * 0.1), Math.ceil(S.N / 60)), first = Math.round(S.fps * 0.25), I = [];
+  for (let i = first; i < S.N; i += st) I.push(i);
+  if (!I.length || I[I.length - 1] !== S.N - 1) I.push(S.N - 1);
+  const e0 = await getFrame(0), ref = C.map(c => patch(e0, c)), thr = [];
+  for (let k = 0; k < C.length; k++) thr.push(await goneThr({ ...C[k], frame: 0 }, ref[k]));
+  const gone = C.map(() => []);
+  for (let j = 0; j < I.length; j++) {
+    hooks.progress(j / I.length * 0.5, 'impact');
+    const e = await getFrame(I[j]); C.forEach((c, k) => gone[k].push(pdiffNear(e, c, ref[k]) > thr[k]));
+  }
+  const last = await getFrame(S.N - 1);
+  for (let k = 0; k < C.length; k++) {
+    const g = gone[k], c = C[k]; let at = -1;
+    for (let j = 0; j < g.length - 2; j++) {
+      const after = g.slice(j), before = g.slice(0, j);
+      if (g[j] && after.filter(Boolean).length >= after.length * 0.85 && before.filter(Boolean).length <= before.length * 0.25) { at = j; break; }
+    }
+    const m = measureBall(last, c.x, c.y), stayed = m.auto && Math.hypot(m.x - c.x, m.y - c.y) < c.d && Math.abs(m.d - c.d) < c.d * 0.35;
+    c.vanish = at >= 0 ? I[at] : null; c.rank = (at >= 0 ? 2 : 0) + (stayed ? 0 : 1);
+  }
+  return C.sort((p, q) => q.rank - p.rank || q.v - p.v);
 }
 /* tries the candidates in order and keeps the first one that leaves the tee (impact found) */
 export async function autoTee() {
@@ -311,6 +344,21 @@ export async function findLaunchSeeds() {
   }
   return chains.filter(c => c.length >= 2).sort((a, b) => b.length - a.length);
 }
+/* is an automatic track believable enough to show without asking? A real flight gives many
+   points over a good fraction of a second that the physics fits closely; a track that latched
+   onto something else doesn't. When this fails the app asks for a tap instead of guessing. */
+export function plausible(fit = S.fit) {
+  if (!fit || !fit.pts || fit.pts.length < 8) return false;
+  const P = fit.pts, span = (P[P.length - 1].i - P[0].i) / S.fps;
+  if (span < 0.25 || fit.rms > 4) return false;
+  /* between 0.15 s and 0.5 s after impact a struck drive still crosses 12-18% of the frame's short
+     side per second (whatever the resolution or frame rate); a head, shoe or sign barely moves.
+     Ask for at least 3% net movement over that window. */
+  const win = P.filter(p => p.i >= S.impact + S.fps * 0.15 && p.i <= S.impact + S.fps * 0.5);
+  if (win.length < 2) return false;
+  const a = win[0], b = win[win.length - 1];
+  return Math.hypot(b.x - a.x, b.y - a.y) >= 0.03 * Math.min(S.W, S.H);
+}
 /* finds the ball in the air and tracks it; same result shape as trackFromTap */
 export async function autoTrack() {
   if (S.busy) return { ok: false, busy: true };
@@ -318,10 +366,15 @@ export async function autoTrack() {
   try {
     const chains = await findLaunchSeeds();
     for (const c of chains.slice(0, 2)) {
-      S.pts = c.map(p => ({ i: p.i, x: p.x, y: p.y })); S.frame = c[c.length - 1].i;
-      const r = await finishTrack();
-      if (r.ok) return r;
+      /* the whole chain first; right after impact the ball is a long blur, so if that goes wrong
+         start again from the chain's last point only, the way a tap is followed */
+      const tries = c.length > 1 ? [c, c.slice(-1)] : [c];
+      for (const seed of tries) {
+        S.pts = seed.map(p => ({ i: p.i, x: p.x, y: p.y })); S.fit = null; S.res = null; S.frame = seed[seed.length - 1].i;
+        const r = await finishTrack();
+        if (r.ok && plausible()) return r;
+      }
     }
-    S.pts = []; return { ok: false, found: 0 };
+    S.pts = []; S.fit = null; S.res = null; return { ok: false, found: 0 };
   } finally { S.busy = false; }
 }
