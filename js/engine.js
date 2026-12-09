@@ -6,6 +6,8 @@ import { BALL, LENS, clamp, solve, runFitPure, makeRes } from './physics.js';
 
 export const S = { W: 0, H: 0, fps: 30, N: 0, dur: 0, hand: 'R', club: 'driver', lens: '1', frame: 0, tee: null, vh: null, vhUser: false, impact: null, pts: [], fit: null, res: null, busy: false, url: null };
 export const hooks = { progress() {}, trackFrame() {} };
+/* frame-access health: seeks, frames that never showed up in time, frames with a different timestamp */
+export const diag = { seeks: 0, late: 0, off: 0 };
 export const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 export const video = document.createElement('video');
@@ -20,8 +22,19 @@ export function waitEv(el, ev, ms) { return new Promise(res => { const t = setTi
 export async function getFrame(i) {
   i = clamp(Math.round(i), 0, S.N - 1);
   if (cache.has(i)) { const e = cache.get(i); cache.delete(i); cache.set(i, e); return e; }
-  const tt = Math.min((i + 0.5) / S.fps, S.dur - 0.002); if (Math.abs(video.currentTime - tt) > 1e-4) { const p = waitEv(video, 'seeked', 5000); video.currentTime = tt; await p; }
-  if (video.requestVideoFrameCallback) await Promise.race([new Promise(r => video.requestVideoFrameCallback(() => r())), sleep(40)]);
+  const tt = Math.min((i + 0.5) / S.fps, S.dur - 0.002);
+  if (Math.abs(video.currentTime - tt) > 1e-4) {
+    /* Wait until the new frame is actually presented, not just until the seek finished: drawing too
+       early copies the previous frame under the new index, which scrambles tracking on slow devices.
+       The callback is registered before seeking so it can't be missed. */
+    let h = null; const shown = video.requestVideoFrameCallback ? new Promise(r => { h = video.requestVideoFrameCallback((now, m) => r(m)); }) : null;
+    const p = waitEv(video, 'seeked', 5000); video.currentTime = tt; await p; diag.seeks++;
+    if (shown) {
+      const m = await Promise.race([shown, sleep(250).then(() => null)]);
+      if (!m) { diag.late++; try { video.cancelVideoFrameCallback(h); } catch (e) { } }
+      else if (Math.abs(m.mediaTime - (i / S.fps)) > 0.75 / S.fps && Math.abs(m.mediaTime - tt) > 0.75 / S.fps) diag.off++;
+    }
+  }
   let e; if (cache.size >= 6) { const k = cache.keys().next().value; e = cache.get(k); cache.delete(k); } else { const c = document.createElement('canvas'); c.width = S.W; c.height = S.H; e = { c, x: c.getContext('2d', { willReadFrequently: true }) }; }
   e.x.drawImage(video, 0, 0, S.W, S.H); e.i = i; cache.set(i, e); return e;
 }
@@ -85,8 +98,21 @@ export function measureBall(e, x, y) {
   let ys = 0, xs = 0, k = 0; for (const [py, r] of rows) if (r[1] - r[0] + 1 >= wmax * 0.75) { ys += py; xs += (r[0] + r[1]) / 2; k++; }
   const bx = xs / k, by = ys / k; let pkL = bg; for (let i = 0; i < n; i++) if (seen[i]) pkL = Math.max(pkL, L[i]);
   /* sub-pixel size from the top half of the ball (the tee sits under the bottom half) */
-  let A = 0; const rr = wmax * 0.9; for (let j = Math.floor(by - rr); j < by; j++) for (let i = Math.floor(bx - rr); i <= Math.ceil(bx + rr); i++) { if (i < 0 || j < 0 || i >= g.w || j >= g.h) continue; A += clamp((L[j * g.w + i] - bg) / Math.max(1, (pkL - bg) * 0.85), 0, 1); }
-  const dA = 2 * Math.sqrt(2 * A / Math.PI), dd = dA > wmax * 0.6 && dA < wmax * 1.4 ? (dA + wmax) / 2 : wmax;
+  /* The ball's edge is where brightness is half way between the grass and the ball itself (its median,
+     not its brightest pixel, so a shiny highlight doesn't count). Counting every pixel above a low
+     threshold, as the mask does, includes the partly covered pixels on both sides and reads ~0.6 px wide. */
+  const inner = []; for (let j = Math.floor(by - wmax * 0.35); j <= by + wmax * 0.35; j++) for (let i = Math.floor(bx - wmax * 0.35); i <= bx + wmax * 0.35; i++) if (i >= 0 && j >= 0 && i < g.w && j < g.h && Math.hypot(i - bx, j - by) < wmax * 0.35) inner.push(L[j * g.w + i]);
+  inner.sort((p, q) => p - q); const plate = inner.length ? Math.max(bg + 1, inner[inner.length >> 1]) : pkL, lvl = bg + 0.5 * (plate - bg);
+  const at = (j, i) => L[j * g.w + clamp(i, 0, g.w - 1)];
+  let dW = 0; for (let j = Math.round(by - wmax * 0.2); j <= Math.round(by); j++) {
+    if (j < 0 || j >= g.h) continue; const c = Math.round(bx); if (at(j, c) < lvl) continue;
+    let l = c; while (l > 0 && at(j, l - 1) >= lvl && c - l < wmax * 2) l--; let r = c; while (r < g.w - 1 && at(j, r + 1) >= lvl && r - c < wmax * 2) r++;
+    const fl = (at(j, l) - lvl) / Math.max(1e-3, at(j, l) - at(j, l - 1)), fr = (at(j, r) - lvl) / Math.max(1e-3, at(j, r) - at(j, r + 1));
+    dW = Math.max(dW, r - l + clamp(fl, 0, 1) + clamp(fr, 0, 1));
+  }
+  /* and from the area of the top half (the tee sits under the bottom half), each pixel weighted by how covered it is */
+  let A = 0; const rr = wmax * 0.9; for (let j = Math.floor(by - rr); j < by; j++) for (let i = Math.floor(bx - rr); i <= Math.ceil(bx + rr); i++) { if (i < 0 || j < 0 || i >= g.w || j >= g.h) continue; A += clamp((L[j * g.w + i] - bg) / (plate - bg), 0, 1); }
+  const dA = 2 * Math.sqrt(2 * A / Math.PI), w0 = dW > wmax * 0.6 && dW < wmax * 1.2 ? dW : wmax, dd = dA > w0 * 0.6 && dA < w0 * 1.4 ? (dA + w0) / 2 : w0;
   return { x: g.x0 + bx, y: g.y0 + by, d: clamp(Math.round(dd * 10) / 10, 3, 80), auto: true };
 }
 function patch(e, T) { const r = Math.max(1.5, T.d * 0.4), g = grab(e, T.x - r, T.y - r, 2 * r + 1, 2 * r + 1), o = []; for (let j = 0; j < g.h; j++) for (let i = 0; i < g.w; i++) if (Math.hypot(i + g.x0 - T.x, j + g.y0 - T.y) <= r) o.push(g.D[(j * g.w + i) * 4], g.D[(j * g.w + i) * 4 + 1], g.D[(j * g.w + i) * 4 + 2]); return o; }
@@ -376,7 +402,7 @@ export function plausible(fit = S.fit) {
   if (!fit || !fit.pts || fit.pts.length < 8) return false;
   const P = fit.pts, span = (P[P.length - 1].i - P[0].i) / S.fps;
   /* on the test clips good tracks fit within 0.6-1.4 px; a track that drifted off a tiny ball fit at 3+ px */
-  if (span < 0.25 || fit.rms > 2.5) return false;
+  if (P.length < 10 || span < 0.6 || fit.rms > 2.5) return false;
   /* between 0.15 s and 0.5 s after impact a struck drive still crosses 12-18% of the frame's short
      side per second (whatever the resolution or frame rate); a head, shoe or sign barely moves.
      Ask for at least 3% net movement over that window. */

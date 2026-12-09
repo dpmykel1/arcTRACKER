@@ -1,5 +1,5 @@
 /* Tracer Lab: upload a swing, find the ball, trace it with physics, read the stats, get swing feedback. */
-import { S, plausible, hooks, video, getFrame, detect, detectRect, predict, trackFrom, findTeeCandidates, autoTee, findLaunchSeeds, autoTrack, measureBall, openVideo, setTee as engineSetTee, nudgeBall, setHorizon, findImpact as engineFindImpact, trackFromTap, runFit, sleep, waitEv } from './engine.js';
+import { S, diag, plausible, hooks, video, getFrame, detect, detectRect, predict, trackFrom, findTeeCandidates, autoTee, findLaunchSeeds, autoTrack, measureBall, openVideo, setTee as engineSetTee, nudgeBall, setHorizon, findImpact as engineFindImpact, trackFromTap, runFit, sleep, waitEv } from './engine.js';
 import { BALL, potential, clamp } from './physics.js';
 import { drawFrame, drawSetup, drawTracer, tracerGeometry, liveVals, drawLowerThird, drawStatCard, drawDemo, DEMO, easeOut } from './render.js';
 import { advise, zoneInsight } from './insights.js';
@@ -453,7 +453,7 @@ document.fonts?.ready?.then(() => { demoImg = null; if (!$('#start').hidden) sta
 
 /* test hook, same surface as the original build */
 window.TL = {
-  S, plausible, detect, detectRect, predict, trackFrom, findTeeCandidates, autoTee, findLaunchSeeds, autoTrack, measureBall, getFrame, runFit, findImpact: engineFindImpact,
+  S, diag, plausible, detect, detectRect, predict, trackFrom, findTeeCandidates, autoTee, findLaunchSeeds, autoTrack, measureBall, getFrame, runFit, findImpact: engineFindImpact,
   loadVideo: (f, o) => handleFile(f, o), show, airTap,
   setTee: async (i, x, y) => { await show(i); const m = await engineSetTee(i, x, y); S.vh = S.tee.y - S.tee.d / BALL; setState('tee'); await show(i); return m; }
 };
