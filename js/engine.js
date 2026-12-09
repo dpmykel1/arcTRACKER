@@ -34,7 +34,7 @@ function median(L, w, h, k) { const r = k >> 1, o = new Float32Array(L.length), 
 /* find a small ball-sized blob near pred: contrast against local median, and (if given) motion against an earlier frame */
 export function detect(cur, old, px, py, rad, d, scoreFn, keep) { const r = Math.round(rad); return detectRect(cur, old, px - r, py - r, 2 * r + 1, 2 * r + 1, px, py, d, scoreFn, keep); }
 /* same detector over any rectangle; (px, py) is the point distances are measured from */
-export function detectRect(cur, old, x0, y0, w, h, px, py, d, scoreFn, keep) {
+export function detectRect(cur, old, x0, y0, w, h, px, py, d, scoreFn, keep, maxC = 16) {
   const g = grab(cur, x0, y0, w, h), L = blur3(lumOf(g), g.w, g.h);
   const k = clamp((Math.round(d * 1.3) | 1), 5, 17), M = median(L, g.w, g.h, k);
   let Lo = null; if (old) { const go = grab(old, g.x0, g.y0, g.w, g.h); if (go.w === g.w && go.h === g.h) Lo = blur3(lumOf(go), g.w, g.h); }
@@ -47,8 +47,8 @@ export function detectRect(cur, old, x0, y0, w, h, px, py, d, scoreFn, keep) {
   if (keep) for (let k = cands.length - 1; k >= 0; k--) if (!keep(cands[k][1] + g.x0, cands[k][2] + g.y0)) cands.splice(k, 1);
   cands.sort((p, q) => q[0] - p[0]);
   const scales = [d, d / 2, d / 4].map(z => Math.max(z, 2.2));
-  let best = null;
-  for (const [v, x, y] of cands.slice(0, 16)) {
+  let best = null; const list = [];
+  for (const [v, x, y] of cands.slice(0, maxC)) {
     let comp = 0;
     for (const z of scales) {
       const ri = Math.max(1, z * 0.45), r1 = z * 0.95, r2 = z * 1.7, R2 = Math.ceil(r2); let si = 0, ni = 0, so = 0, no = 0;
@@ -56,12 +56,16 @@ export function detectRect(cur, old, x0, y0, w, h, px, py, d, scoreFn, keep) {
       comp = Math.max(comp, si / Math.max(1, ni) - so / Math.max(1, no));
     }
     const dist = Math.hypot(x + g.x0 - px, y + g.y0 - py), score = scoreFn ? scoreFn(x + g.x0, y + g.y0, comp) : comp - pen * dist;
-    if (!best || score > best.score) best = { score, comp, v, x, y, dist };
+    const c = { score, comp, v, x, y, dist }; list.push(c);
+    if (!best || score > best.score) best = c;
   }
-  if (!best) return { x: px, y: py, pk: 0, snr: 0, shape: 0, dist: 1e9 };
-  let sw = 0, sx = 0, sy = 0;
-  for (let y = Math.max(0, best.y - 2); y <= Math.min(H - 1, best.y + 2); y++) for (let x = Math.max(0, best.x - 2); x <= Math.min(W - 1, best.x + 2); x++) { const w = R[y * W + x]; sw += w; sx += w * x; sy += w * y; }
-  return { x: g.x0 + (sw ? sx / sw : best.x), y: g.y0 + (sw ? sy / sw : best.y), pk: best.v, snr: best.v / sd, shape: best.comp / best.v, dist: best.dist };
+  if (!best) return { x: px, y: py, pk: 0, snr: 0, shape: 0, dist: 1e9, list: [] };
+  /* sub-pixel centre from the response around a candidate */
+  const out = b => { let sw = 0, sx = 0, sy = 0; for (let y = Math.max(0, b.y - 2); y <= Math.min(H - 1, b.y + 2); y++) for (let x = Math.max(0, b.x - 2); x <= Math.min(W - 1, b.x + 2); x++) { const w = R[y * W + x]; sw += w; sx += w * x; sy += w * y; } return { x: g.x0 + (sw ? sx / sw : b.x), y: g.y0 + (sw ? sy / sw : b.y), pk: b.v, snr: b.v / sd, shape: b.comp / b.v, dist: b.dist }; };
+  const r = out(best);
+  /* the runners-up, best first, for callers that weigh several candidates per frame */
+  Object.defineProperty(r, 'list', { get: () => list.sort((p, q) => q.score - p.score).map(out), enumerable: false });
+  return r;
 }
 export function measureBall(e, x, y) {
   const R = Math.max(30, Math.round(Math.min(S.W, S.H) * 0.03)), g = grab(e, x - R, y - R, 2 * R + 1, 2 * R + 1), cx = x - g.x0, cy = y - g.y0, n = g.w * g.h, L = new Float32Array(n), ring = [];
@@ -340,21 +344,28 @@ export async function autoTee() {
 export async function findLaunchSeeds() {
   const T = S.tee, d = T.d, half = Math.max(8 * d, S.W * 0.14), top = Math.max(0, T.y - S.H * 0.5), bot = T.y - 1.5 * d;
   const x0 = T.x - half, w = 2 * half, h = bot - top; if (h < 4 * d) return [];
-  const last = Math.min(S.N - 1, S.impact + Math.max(6, Math.round(S.fps * 0.35))), dets = [], chains = [];
+  const last = Math.min(S.N - 1, S.impact + Math.max(6, Math.round(S.fps * 0.35))), chains = [];
   const keep = (x, y) => y < bot && Math.abs(x - T.x) < Math.max(4 * d, (T.y - y) * 0.6);
+  /* a launched ball leaves the tee fast: at least 0.6% of the frame's short side per frame at 30 fps
+     (in practice 10-100 times that); a swaying head or a shoe moves far less */
+  const minStep = 0.006 * Math.min(S.W, S.H) * 30 / S.fps;
   for (let i = S.impact + 1; i <= last; i++) {
     hooks.progress((i - S.impact) / (last - S.impact), 'launch');
     const old = await getFrame(i - 2), cur = await getFrame(i);
-    const r = detectRect(cur, old, x0, top, w, h, T.x, T.y, d, (x, y, c) => c, keep);
-    if (!(r.pk >= 1.6 && r.snr >= 4 && r.shape >= 0.3 && r.dist < 1e8)) continue;
-    const p = { i, x: r.x, y: r.y, dt: Math.hypot(r.x - T.x, r.y - T.y), ang: Math.atan2(r.x - T.x, T.y - r.y) };
-    if (Math.abs(p.ang) > 0.9) { dets.push(p); continue; }
-    /* extend any chain this detection continues: later frame, further out, same direction */
-    let ext = false;
-    for (const c of chains) { const q = c[c.length - 1]; if (i - q.i <= 3 && p.dt > q.dt + 1 && Math.abs(p.ang - q.ang) < 0.25) { c.push(p); ext = true; } }
-    if (!ext) chains.push([p]);
-    const done = chains.find(c => c.length >= 3); if (done) return [done];
-    dets.push(p);
+    /* a wide search area holds the golfer too, whose edges respond more strongly than a tiny ball: weigh more candidates */
+    const r = detectRect(cur, old, x0, top, w, h, T.x, T.y, d, (x, y, c) => c, keep, 64);
+    /* one candidate per object: a head or a shoe gives a cluster of maxima */
+    const found = [], sepL = Math.max(3 * d, 12);
+    for (const q of r.dist < 1e8 ? r.list : []) { if (!(q.pk >= 1.6 && q.snr >= 4 && q.shape >= 0.3) || found.some(o => Math.hypot(o.x - q.x, o.y - q.y) < sepL)) continue; found.push(q); if (found.length >= 6) break; }
+    for (const q of found) {
+      const p = { i, x: q.x, y: q.y, dt: Math.hypot(q.x - T.x, q.y - T.y), ang: Math.atan2(q.x - T.x, T.y - q.y) };
+      if (Math.abs(p.ang) > 0.9) continue;
+      /* extend any chain this detection continues: later frame, further out fast enough, same direction */
+      let ext = false;
+      for (const c of chains) { const z = c[c.length - 1]; if (z.i < i && i - z.i <= 3 && p.dt > z.dt + minStep * (i - z.i) && Math.abs(p.ang - z.ang) < 0.25) { c.push(p); ext = true; } }
+      if (!ext && chains.length < 60) chains.push([p]);
+    }
+    const done = chains.filter(c => c.length >= 3).sort((a, b) => b.length - a.length || b[b.length - 1].dt - a[a.length - 1].dt)[0]; if (done) return [done];
   }
   return chains.filter(c => c.length >= 2).sort((a, b) => b.length - a.length);
 }
@@ -364,7 +375,8 @@ export async function findLaunchSeeds() {
 export function plausible(fit = S.fit) {
   if (!fit || !fit.pts || fit.pts.length < 8) return false;
   const P = fit.pts, span = (P[P.length - 1].i - P[0].i) / S.fps;
-  if (span < 0.25 || fit.rms > 4) return false;
+  /* on the test clips good tracks fit within 0.6-1.4 px; a track that drifted off a tiny ball fit at 3+ px */
+  if (span < 0.25 || fit.rms > 2.5) return false;
   /* between 0.15 s and 0.5 s after impact a struck drive still crosses 12-18% of the frame's short
      side per second (whatever the resolution or frame rate); a head, shoe or sign barely moves.
      Ask for at least 3% net movement over that window. */

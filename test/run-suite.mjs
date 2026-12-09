@@ -41,22 +41,22 @@ async function runOne(browser, base, name, gt, mode) {
   if (mode === 'manual') {
     await page.waitForFunction(() => document.querySelector('#rec').dataset.state === 'tee', null, { timeout: 30000 });
     state = await page.evaluate(async ({ gt }) => {
-      const TL = window.TL; await TL.setTee(0, gt.tee.x, gt.tee.y); const j = await TL.findImpact(); if (j == null) return 'noimpact';
+      const TL = window.TL; await TL.setTee(gt.teeFrame || 0, gt.tee.x, gt.tee.y); const j = await TL.findImpact(); if (j == null) return 'noimpact';
       TL.S.impact = j; TL.S.pts = []; const f = gt.frames.find(p => p.air && p.i >= j + Math.max(2, Math.round(gt.fps * 0.1)));
       await TL.show(f.i); await TL.airTap(f.x, f.y); return document.querySelector('#rec').dataset.state;
-    }, { gt: { tee: gt.tee, fps: gt.fps, frames: gt.frames } });
+    }, { gt: { tee: gt.tee, teeFrame: gt.teeFrame, fps: gt.fps, frames: gt.frames } });
     if (state !== 'result') state = await page.evaluate(() => document.querySelector('#rec').dataset.state);
   }
   try { await page.waitForFunction(end => end.includes(document.querySelector('#rec').dataset.state), END, { timeout: 150000 }); } catch (e) { }
   state = await page.evaluate(() => document.querySelector('#rec').dataset.state);
-  const S = await page.evaluate(() => { const S = window.TL.S; return { tee: S.tee, impact: S.impact, pts: S.pts.map(p => ({ i: p.i, x: p.x, y: p.y })), res: S.res && { carry: S.res.carry, bs: S.res.bs, la: S.res.la, apex: S.res.apex, shape: S.res.shape, rpm: S.res.rpm } }; });
+  const S = await page.evaluate(() => { const S = window.TL.S; return { tee: S.tee, impact: S.impact, pts: S.pts.map(p => ({ i: p.i, x: p.x, y: p.y })), fit: S.fit && { rms: +S.fit.rms.toFixed(2), n: S.fit.pts.length, span: +((S.fit.pts[S.fit.pts.length - 1].i - S.fit.pts[0].i) / S.fps).toFixed(2) }, res: S.res && { carry: S.res.carry, bs: S.res.bs, la: S.res.la, apex: S.res.apex, shape: S.res.shape, rpm: S.res.rpm } }; });
   await ctx.close();
   /* point accuracy: distance from each tracked point to the true ball position in that frame */
   const errs = S.pts.map(p => { const g = gt.frames[p.i]; return g && g.air ? Math.hypot(p.x - g.x, p.y - g.y) : 999; }).sort((a, b) => a - b);
   return {
     name, mode, state, sec: +((Date.now() - t0) / 1000).toFixed(1), errors,
     teeErr: S.tee ? +Math.hypot(S.tee.x - gt.tee.x, S.tee.y - gt.tee.y).toFixed(1) : null, teeD: S.tee && S.tee.d, impact: S.impact, impactTrue: gt.impact,
-    pts: S.pts.length, ptsBad: errs.filter(e => e > 3 * gt.tee.d).length, ptErrMed: errs.length ? +errs[errs.length >> 1].toFixed(1) : null,
+    fit: S.fit, pts: S.pts.length, ptsBad: errs.filter(e => e > 3 * gt.tee.d).length, ptErrMed: errs.length ? +errs[errs.length >> 1].toFixed(1) : null,
     res: S.res, truth: { carry: Math.round(gt.stats.carry), bs: Math.round(gt.stats.bs), la: Math.round(gt.stats.la), apex: Math.round(gt.stats.apex) }, ideal: gt.ideal
   };
 }
@@ -75,7 +75,7 @@ try {
     for (const mode of process.env.MANUAL === '0' ? ['auto'] : ['auto', 'manual']) {
       const r = await runOne(browser, base, n, gt, mode); r.verdict = verdict(r); out.push(r);
       const s = r.res ? `${r.res.carry} yd ${r.res.bs} mph ${r.res.la}° apex ${r.res.apex}` : '-';
-      console.log(`${r.verdict.padEnd(5)} ${n.padEnd(10)} ${mode.padEnd(6)} ${r.state.padEnd(8)} tee±${r.teeErr ?? '-'} imp ${r.impact ?? '-'}/${r.impactTrue} pts ${r.pts} (bad ${r.ptsBad}, med ${r.ptErrMed ?? '-'}px)  ${s}  | truth ${r.truth.carry} yd ${r.truth.bs} mph ${r.truth.la}° apex ${r.truth.apex}  ${r.sec}s${r.errors.length ? '  ERRORS: ' + r.errors.join('; ') : ''}`);
+      console.log(`${r.verdict.padEnd(5)} ${n.padEnd(10)} ${mode.padEnd(6)} ${r.state.padEnd(8)} tee±${r.teeErr ?? '-'} imp ${r.impact ?? '-'}/${r.impactTrue} pts ${r.pts} (bad ${r.ptsBad}, med ${r.ptErrMed ?? '-'}px)  ${s}  | truth ${r.truth.carry} yd ${r.truth.bs} mph ${r.truth.la}° apex ${r.truth.apex}  fit rms ${r.fit ? r.fit.rms + 'px/' + r.fit.span + 's' : '-'}  ${r.sec}s${r.errors.length ? '  ERRORS: ' + r.errors.join('; ') : ''}`);
     }
   }
 } finally { await browser.close(); srv.close(); }
