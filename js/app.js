@@ -2,6 +2,7 @@
 import { S, diag, plausible, hooks, video, getFrame, detect, detectRect, predict, trackFrom, findTeeCandidates, autoTee, findLaunchSeeds, autoTrack, measureBall, openVideo, setTee as engineSetTee, nudgeBall, setHorizon, findImpact as engineFindImpact, trackFromTap, runFit, sleep, waitEv } from './engine.js';
 import { BALL, potential, clamp } from './physics.js';
 import { drawFrame, drawSetup, drawTracer, tracerGeometry, liveVals, drawLowerThird, drawStatCard, drawDemo, DEMO, easeOut } from './render.js';
+import { makeSheet } from './sheet.js';
 import { advise, zoneInsight } from './insights.js';
 import { poseReady, analyzeSwing, notes, drawKeyFrames } from './swing.js';
 
@@ -43,12 +44,13 @@ addEventListener('resize', () => $$('.seg').forEach(s => placeThumb(s, false)));
 
 /* ---------- sheets ---------- */
 let sheetClose = null;
+const sheet = makeSheet($('#sheet'), $('#scrim'), () => { haptic(); sheetClose?.(); });
 function openSheet(html, mount) {
   const sh = $('#sheet'), sc = $('#scrim'); sh.classList.toggle('dark', rec.classList.contains('on')); sh.innerHTML = `<div class="grab"></div><button class="iconbtn fill close" aria-label="Close">${ic('i-x', 'sm')}</button>${html}`;
-  sh.hidden = false; sc.hidden = false; requestAnimationFrame(() => { sh.classList.add('on'); sc.classList.add('on'); });
-  const close = () => { sh.classList.remove('on'); sc.classList.remove('on'); setTimeout(() => { sh.hidden = true; sc.hidden = true; }, 320); sheetClose = null; };
+  sheet.open();
+  const close = () => { if (sheetClose !== close) return; sheetClose = null; sheet.close(); };
   sheetClose = close; sh.querySelector('.close').onclick = close; sc.onclick = close;
-  mount && mount(sh, close); setTimeout(() => (sh.querySelector('[autofocus]') || sh.querySelector('button:not(.close)'))?.focus(), 60);
+  mount && mount(sh, close); setTimeout(() => (sh.querySelector('[autofocus]') || sh.querySelector('button:not(.close)'))?.focus({ preventScroll: true }), 60);
   return close;
 }
 function lensSheet(onPick) {

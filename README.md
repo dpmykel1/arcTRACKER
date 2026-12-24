@@ -33,6 +33,8 @@ Then open the printed address and upload a video. The body model loads TensorFlo
 | `js/fit-worker.js` | Runs the fit in a Web Worker so the page stays smooth |
 | `js/render.js` | Tracer drawing, stat card, sample shot on the start screen |
 | `js/swing.js` | MoveNet pose, swing measurements (tempo, hips, head, posture, path) and coaching notes |
+| `js/sheet.js` | Bottom sheets: drag, flick to close, and the spring that finishes the move |
+| `js/vendor/motion.js` | The spring from [Motion](https://motion.dev) (MIT), cut down to the one function used; how to rebuild it is at the top of the file |
 | `js/insights.js` | Ball-flight advice used when the swing can't be read |
 | `models/` | MoveNet Thunder (TF.js graph model; weights are base64 text) |
 | `test/` | Synthetic test clips and automated tests (below) |
@@ -48,6 +50,7 @@ node test/run-suite.mjs                         # every clip, hands-free and wit
 node test/run-suite.mjs phone                   # one clip
 MANUAL=0 node test/run-suite.mjs                # hands-free only
 node test/swing-unit.mjs                        # swing measurement maths
+node test/sheet.mjs                             # dragging and closing the bottom sheets (no clips needed)
 node test/walkthrough.mjs                       # screenshots of every screen, phone and laptop
 ```
 

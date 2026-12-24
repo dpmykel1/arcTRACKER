@@ -71,12 +71,20 @@ button.row:active, a.row:active { background: var(--fill-3); }
 /* ===== Sheets, dialogs, toasts ===== */
 .scrim { position: fixed; inset: 0; z-index: 80; background: rgba(0,0,0,.42); opacity: 0; transition: opacity var(--d) var(--ease); }
 .scrim.on { opacity: 1; }
-.sheet { position: fixed; z-index: 81; left: 0; right: 0; bottom: 0; margin: 0 auto; max-width: 560px; max-height: 88vh; overflow: auto; background: var(--bg-elev); border-radius: var(--r-xl) var(--r-xl) 0 0; padding: 8px var(--s5) calc(var(--safe-b) + var(--s6)); transform: translateY(100%); transition: transform var(--d-slow) var(--ease-spring); box-shadow: var(--shadow-3); }
-:root[data-ui=light] .sheet { background: var(--bg); }
+.sheet { position: fixed; z-index: 81; left: 0; right: 0; bottom: 0; margin: 0 auto; max-width: 560px; max-height: 88vh; overflow: auto; --sheet-bg: var(--bg-elev); background: var(--sheet-bg); border-radius: var(--r-xl) var(--r-xl) 0 0; padding: 8px var(--s5) calc(var(--safe-b) + var(--s6)); transform: translateY(100%); transition: transform var(--d-slow) var(--ease-spring); box-shadow: var(--shadow-3); }
+:root[data-ui=light] .sheet { --sheet-bg: var(--bg); }
 .sheet.on { transform: none; }
-.sheet .grab { width: 38px; height: 5px; border-radius: 3px; background: var(--fill); margin: 4px auto 12px; }
+/* the bar and the title are the drag handle (js/sheet.js); the bar stays put while the sheet scrolls */
+.sheet .grab { position: sticky; top: -8px; z-index: 1; height: 23px; margin: -8px calc(var(--s5) * -1) 0; background: inherit; }
+.sheet .grab::before { content: ""; position: absolute; left: 50%; top: 12px; width: 38px; height: 5px; margin-left: -19px; border-radius: 3px; background: var(--fill); }
+.sheet.live, .scrim.live { transition: none; }
+.sheet.closing, .scrim.closing { pointer-events: none; }
+@media (max-width: 699.98px) {
+  .sheet { box-shadow: var(--shadow-3), 0 40px 0 var(--sheet-bg); } /* fills the gap when pulled up past open */
+  .sheet .grab, .sheet h2 { touch-action: none; cursor: grab; -webkit-user-select: none; user-select: none; }
+}
 .sheet h2 { font: var(--t-title2); letter-spacing: -.02em; margin: 6px 0 var(--s4); }
-.sheet .close { position: absolute; right: 14px; top: 14px; }
+.sheet .close { position: absolute; z-index: 2; right: 14px; top: 14px; }
 @media (min-width: 700px) { .sheet { bottom: auto; top: 50%; border-radius: var(--r-xl); transform: translateY(-40%) scale(.96); opacity: 0; transition: transform var(--d) var(--ease-spring), opacity var(--d) var(--ease); padding-bottom: var(--s6); } .sheet.on { transform: translateY(-50%); opacity: 1; } .sheet .grab { display: none; } }
 .clubs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s3); }
 .club { display: grid; gap: 6px; justify-items: start; padding: var(--s4); border-radius: var(--r-md); background: var(--surface); text-align: left; box-shadow: inset 0 0 0 2px transparent; transition: box-shadow var(--d-fast), transform var(--d-fast) var(--ease); }
