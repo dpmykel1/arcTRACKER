@@ -82,7 +82,8 @@ export function fitShot(J, f, d, vh) {
    is wrong all over must keep a high `rms`, which is how the app knows to call it a rough estimate. */
 export function runFitPure(J0) {
   /* not the frame of the hit itself: the ball is still leaving the tee while it is exposed, so where it seems
-     to be is up to 40 px off. This and the Cauchy loss only help together; either one alone does worse. */
+     to be can be 40-90 px off. On ten random clips this or the Cauchy loss alone did worse than neither, and
+     the two together did better. */
   const after = J0.pts.filter(p => p.i > J0.impact), J = { ...J0, pts: (after.length >= 6 ? after : J0.pts).map(p => ({ ...p })) };
   const f = LENS[J.lens] * Math.min(J.W, J.H), F = fitShot(J, f, J.tee.d, J.vh);
   const off = J.pts.map((p, k) => Math.hypot(F.best.r[2 * k], F.best.r[2 * k + 1])), most = Math.min(J.pts.length - 6, Math.max(3, Math.floor(J.pts.length / 4)));
