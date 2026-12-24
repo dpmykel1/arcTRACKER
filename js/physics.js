@@ -61,32 +61,38 @@ export function lm(fn, x0, lo, hi, sc, iters = 70) {
   }
   return { x, cost, r };
 }
-/* J = {W,H,fps,tee,pts,club,impact} — the same fields the original read from its state object */
+/* J = {W,H,fps,tee,pts,club,impact} — the same fields the original read from its state object.
+   A point further from the path than SAY sigma gradually loses its say (Cauchy loss), so a few bad points
+   can't bend the whole path. `best.r` holds the plain, unweighted distances. */
+const SAY = 2;
 export function fitShot(J, f, d, vh) {
   const C = cam(J.W, J.H, f, vh), P0 = teeWorld(C, J.tee.x, J.tee.y, d), pts = J.pts, club = CLUBS[J.club];
   const tmax = Math.max(...pts.map(p => p.i)) / J.fps;
   const sig = pts.map((p, k) => { const q = pts[k + 1] || pts[k - 1]; const v = q ? Math.hypot(q.x - p.x, q.y - p.y) / Math.abs(q.i - p.i) : 0; return 0.7 + 0.035 * v; });
-  const fn = x => { const tr = sim(x, tmax - x[3] + 0.05), out = []; pts.forEach((p, k) => { const w = at(tr, p.i / J.fps - x[3]), uv = proj(C, w[0] + P0[0], w[1] + P0[1], w[2] + P0[2]); out.push((uv[0] - p.x) / sig[k], (uv[1] - p.y) / sig[k]); }); out.push((x[5] - club.rpm) / 1800); return out; };
+  const dist = x => { const tr = sim(x, tmax - x[3] + 0.05), out = []; pts.forEach((p, k) => { const w = at(tr, p.i / J.fps - x[3]), uv = proj(C, w[0] + P0[0], w[1] + P0[1], w[2] + P0[2]); out.push((uv[0] - p.x) / sig[k], (uv[1] - p.y) / sig[k]); }); out.push((x[5] - club.rpm) / 1800); return out; };
+  const fn = x => { const r = dist(x); for (let k = 0; k < pts.length; k++) { const n = Math.hypot(r[2 * k], r[2 * k + 1]); if (n > 1e-6) { const w = SAY * Math.sqrt(Math.log1p((n / SAY) ** 2)) / n; r[2 * k] *= w; r[2 * k + 1] *= w; } } return r; };
   const i0 = J.impact, lo = [22, 0, -0.6, (i0 - 1.1) / J.fps, -0.95, 1200], hi = [95, 0.75, 0.6, (i0 + 0.1) / J.fps, 0.95, J.club === 'iron' ? 9500 : 6500], sc = [10, 0.1, 0.1, 0.01, 0.1, 500];
   let best = null;
   for (const v of [48, 66]) for (const tl of [-0.3, 0, 0.3]) { const s = lm(fn, [v, club.la * Math.PI / 180, 0.03, (i0 - 0.5) / J.fps, tl, club.rpm], lo, hi, sc); if (!best || s.cost < best.cost) best = s; }
+  best.r = dist(best.x);
   return { best, C, P0, f, d, vh, sig };
 }
 /* the original runFit(), returning its result instead of writing it to global state.
-   J.pts is copied: outliers are dropped from the copy and returned as `pts`. */
+   Points far off the path are left out of the returned `pts`, at most a quarter of them: a track that
+   is wrong all over must keep a high `rms`, which is how the app knows to call it a rough estimate. */
 export function runFitPure(J0) {
-  const J = { ...J0, pts: J0.pts.map(p => ({ ...p })) };
-  const f = LENS[J.lens] * Math.min(J.W, J.H); let F = fitShot(J, f, J.tee.d, J.vh);
-  for (let pass = 0, maxp = Math.max(3, Math.floor(J.pts.length / 4)); pass < maxp && J.pts.length > 6; pass++) {
-    const nr = J.pts.map((p, k) => Math.hypot(F.best.r[2 * k], F.best.r[2 * k + 1])), worst = nr.indexOf(Math.max(...nr));
-    if (nr[worst] < 2.5) break; J.pts.splice(worst, 1); F = fitShot(J, f, J.tee.d, J.vh);
-  }
+  /* not the frame of the hit itself: the ball is still leaving the tee while it is exposed, so where it seems
+     to be is up to 40 px off. This and the Cauchy loss only help together; either one alone does worse. */
+  const after = J0.pts.filter(p => p.i > J0.impact), J = { ...J0, pts: (after.length >= 6 ? after : J0.pts).map(p => ({ ...p })) };
+  const f = LENS[J.lens] * Math.min(J.W, J.H), F = fitShot(J, f, J.tee.d, J.vh);
+  const off = J.pts.map((p, k) => Math.hypot(F.best.r[2 * k], F.best.r[2 * k + 1])), most = Math.min(J.pts.length - 6, Math.max(3, Math.floor(J.pts.length / 4)));
+  const out = new Set(off.map((n, k) => [n, k]).filter(([n]) => n >= 2.5).sort((p, q) => q[0] - p[0]).slice(0, Math.max(0, most)).map(([, k]) => k)), pts = J.pts.filter((_, k) => !out.has(k));
   const x = F.best.x;
   const alt = [[0.95, 0.5], [1.05, -0.5]].map(([kf, kd]) => { const G = fitShot(J, f * kf, clamp(J.tee.d + kd, 3, 80), J.vh); return stats(G.best.x).carry; });
   const altV = [[0.95, 0.5], [1.05, -0.5]].map(([kf, kd]) => x[0] * kf * J.tee.d / clamp(J.tee.d + kd, 3, 80) / MPH);
   const st = stats(x), UV = st.tr.X.map((_, j) => proj(F.C, st.tr.X[j] + F.P0[0], st.tr.Y[j] + F.P0[1], st.tr.Z[j] + F.P0[2]));
-  const rms = Math.sqrt(F.best.r.slice(0, -1).reduce((a, v, k) => a + (v * F.sig[k >> 1]) ** 2, 0) / (F.best.r.length - 1));
-  return { x, C: F.C, P0: F.P0, st, UV, rms, lastT: J.pts[J.pts.length - 1].i / J.fps - x[3], alt, altV, pts: J.pts };
+  const rms = Math.sqrt(off.reduce((a, n, k) => out.has(k) ? a : a + (n * F.sig[k]) ** 2, 0) / (2 * pts.length));
+  return { x, C: F.C, P0: F.P0, st, UV, rms, lastT: pts[pts.length - 1].i / J.fps - x[3], alt, altV, pts };
 }
 /* the original makeRes(), parametrised by club and hand */
 export function makeRes(fit, clubKey, hand) {
